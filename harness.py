@@ -31,7 +31,7 @@ CONTEXT_FULL = re.compile(
     r"|exceed[^.]{0,40}(token|context)", re.I)
 CUT_KEEP = 1000
 MAX_NUDGES = 3
-MAX_GATE_ROUNDS = 2
+MAX_GATE_ROUNDS = 1
 KEEP_IMAGES = 3
 
 SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. \
@@ -43,7 +43,7 @@ Work in this order:
 3. Save a complete first draft of each deliverable early, then improve it.
 4. Check your work, then reply without calling a tool: a short summary of each deliverable, where it is, and the key results.
 
-Name the code edition and clause you rely on. Never do arithmetic in your head."""
+Name the code edition and clause you rely on. Never do arithmetic in your head. Do not invent dates, names or project details."""
 
 LEDGER_RULES = """
 
@@ -245,7 +245,8 @@ class Agent:
           problems.append(
               f"Numbers in {path} with no source in the ledger. Record or "
               "calculate each real engineering value, and correct any that "
-              "differ; ignore labels and list numbers:\n- "
+              "differ. Never record labels, dates or formatting numbers in "
+              "the ledger; leave them as they are:\n- "
               + "\n- ".join(untraced))
     if self.use_review and texts and not problems:
       review = await self.review(texts)

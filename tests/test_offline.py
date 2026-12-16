@@ -58,6 +58,14 @@ def test_untraced_flags_only_unsupported_numbers():
   assert len(flagged) == 1 and flagged[0].startswith("0.83")
 
 
+def test_untraced_ignores_numbering_and_dates():
+  ledger = ledger_with_inputs()
+  text = ("**Date:** March 30, 2025\n## 14. Loads\n### 3.1 Span\n"
+          "15. Check the span.\nIssued 2025-03-30.\nCapacity is 44.7 kip.")
+  flagged = ledger.untraced(text)
+  assert len(flagged) == 1 and flagged[0].startswith("44.7")
+
+
 def test_extract_and_render():
   import io
   from PIL import Image

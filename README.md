@@ -2,7 +2,7 @@
 
 An agent harness for [Physical-Engineering's Last Exam](https://github.com/google-research/ple) (PLE).
 
-**Status:** the core works with a fake model in offline tests. It has not yet been run with a real model or on a PLE task, so there is no score and no `artifacts/` folder yet.
+**Status:** the core works with a fake model in offline tests. It has run a small test problem with a real model, but no PLE task, so there is no score and no `artifacts/` folder yet.
 
 ## Core idea
 
@@ -18,7 +18,7 @@ Every number in a deliverable should trace back to a project file, a stated assu
 | Documents | `agent/documents.py` | Reads PDF, DOCX, XLSX, ZIP; zooms into drawings |
 | Project tools | `agent/mcp.py` | Searches and calls a task's MCP tools |
 
-The gate flags numbers after at most two rounds and then lets the task finish. Values read from images are marked unverified.
+The gate flags numbers for at most one round and then lets the task finish. Values read from images are marked unverified.
 
 ## Feature switches
 

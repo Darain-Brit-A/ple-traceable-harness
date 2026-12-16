@@ -24,6 +24,17 @@ for _definition in (
 # A "-" right after a word or number is a hyphen, not a minus sign.
 NUMBER = re.compile(r"(?:(?<![\w)])-)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 
+# Numbering and dates are labels, not engineering values.
+_MONTH = (r"(?:January|February|March|April|May|June|July|August|September|"
+          r"October|November|December)")
+LABELS = re.compile(
+    r"^[ \t]*(?:#+[ \t]*)?\d+(?:\.\d+)*[.)](?=\s)"  # "2." and "3.1)"
+    r"|^[ \t]*#+[ \t]*\d+(?:\.\d+)*"                # "### 3.1 Loads"
+    rf"|\b{_MONTH}\s+\d{{1,2}}\b(?:,?\s+\d{{4}})?"
+    rf"|\b\d{{1,2}}\s+{_MONTH}\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b",
+    re.M | re.I)
+
 _BINARY = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -165,6 +176,8 @@ class Ledger:
   def untraced(self, text, limit=25):
     """Numbers in `text` that match no ledger value, with their context."""
     found, seen = [], set()
+    # Blank out labels, keeping positions so the context stays readable.
+    text = LABELS.sub(lambda m: " " * len(m.group()), text)
     for match in NUMBER.finditer(text):
       token = match.group()
       start, end = match.span()
