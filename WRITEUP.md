@@ -31,7 +31,7 @@ flowchart LR
   D --> G{Final gate}
   L --> G
   G -- missing file or unsupported number --> A
-  G -- pass, or one round used --> F[Final summary]
+  G -- pass, or two rounds used --> F[Final summary]
 ```
 
 The harness is a single agent loop with no planner or sub-agents. We wanted every added part to be something we can switch off and measure.
@@ -44,9 +44,11 @@ The harness is a single agent loop with no planner or sub-agents. We wanted ever
 
 **Code knowledge is labelled.** There is no web search, and the harness ships no code books. A load factor or allowable value that comes from the model's memory must be recorded as an assumption with its clause or reason. This does not make it correct. It makes it visible, so a reviewer, human or model, can challenge it.
 
-**The gate checks two things before finishing.** First, each declared deliverable exists and is not empty. Second, numbers in text, PDF, Word and Excel deliverables, including inside ZIP files, are compared with the ledger at the precision written. Section references, standard numbers such as ASCE 7-22, small counts and years are skipped. Anything left is returned to the model with its surrounding text.
+**Scripts read from the ledger.** Recorded values are saved as a Python module in the task container, and the model is told to import them instead of typing numbers. This is an instruction, not something the harness can enforce.
 
-**It is deliberately not a hard block.** Number matching is a heuristic: it can miss a wrong value that happens to match, and flag a harmless one. After one round the task finishes anyway, because losing a deliverable is worse than shipping one with a doubtful figure.
+**The gate checks four things before finishing.** The model must have listed the task's requirements and marked each as verified, and recorded at least one value from a project file. Marking a requirement is the model's own claim. Then, each declared deliverable exists and is not empty. Second, numbers in text, PDF, Word and Excel deliverables, including inside ZIP files, are compared with the ledger at the precision written. Section references, standard numbers such as ASCE 7-22, small counts and years are skipped. Anything left is returned to the model with its surrounding text.
+
+**It is deliberately not a hard block.** Number matching is a heuristic: it can miss a wrong value that happens to match, and flag a harmless one. After at most two rounds the task finishes anyway, because losing a deliverable is worse than shipping one with a doubtful figure.
 
 **Drafts first.** The model is told to save a complete draft early, and the loop asks for a summary shortly before the time limit.
 
@@ -83,6 +85,8 @@ The ledger and gate do not depend on the model. Whether they help weak and stron
 - **The ledger was never used.** The model wrote one large Python script with its values typed in, so the traceability idea had no effect on this run.
 - **The gate raised a false alarm.** The model declared a relative output path, and the task folder sat below the working directory. The file existed, but the gate reported it missing and the model spent calls copying it. Deliverable paths must now be absolute.
 - **The engineering was largely wrong or incomplete.** The grader found hard constraints unmet and matched under a third of the expected review findings.
+
+In response, the harness now asks for a requirements list and for recorded inputs before it accepts a finished task. **[TODO: rerun this task and report whether it helped.]**
 
 **Plan.** We compare four settings on the same tasks: plain loop, plus ledger, plus gate, plus one extra review call. Each failed task gets one primary cause: misread input, wrong clause, unit or arithmetic error, missing or malformed deliverable, stopped early, or harness fault.
 

@@ -18,7 +18,7 @@ Every number in a deliverable should trace back to a project file, a stated assu
 | Documents | `agent/documents.py` | Reads PDF, DOCX, XLSX, ZIP; zooms into drawings |
 | Project tools | `agent/mcp.py` | Searches and calls a task's MCP tools |
 
-The gate flags numbers for at most one round and then lets the task finish. Values read from images are marked unverified.
+The gate runs at most two rounds and then lets the task finish; numbers are checked in the first round only. Recorded values are saved to `/tmp/ledger_values.py` in the task container so scripts can import them. Values read from images are marked unverified.
 
 ## Feature switches
 
@@ -26,6 +26,7 @@ The gate flags numbers for at most one round and then lets the task finish. Valu
 |---|---|---|
 | `ENABLE_LEDGER` | `1` | Ledger tools and number check |
 | `ENABLE_GATE` | `1` | Checks before finishing |
+| `ENABLE_CHECKLIST` | `1` | Requirements list, checked before finishing |
 | `ENABLE_REVIEW` | `0` | One extra review call |
 
 Set them under `env:` in `submission.yaml`.

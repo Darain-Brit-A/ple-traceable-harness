@@ -153,6 +153,20 @@ class Ledger:
         return getattr(math, name)(value)
     raise LedgerError(f"unsupported expression: {ast.dump(node)[:80]}")
 
+  def has_inputs(self):
+    """Whether any value was recorded from a project file."""
+    return any(e["kind"] in ("input", "read from image, unverified")
+               for e in self.entries.values())
+
+  def export(self):
+    """The ledger as a Python module, for scripts in the task container."""
+    lines = ["# Written by the harness from the ledger. Do not edit."]
+    for name, entry in self.entries.items():
+      quantity = entry["quantity"]
+      lines.append(f"{name} = {float(quantity.magnitude)!r}"
+                   f"  # {quantity.units:~P} [{entry['kind']}]")
+    return "\n".join(lines) + "\n"
+
   def describe(self):
     if not self.entries:
       return "the ledger is empty"

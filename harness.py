@@ -6,6 +6,7 @@ the official kit's `minimal` sample, Apache-2.0, Copyright 2026 Google LLC.
 Feature switches, for ablation runs ("1" on, "0" off):
   ENABLE_LEDGER  record inputs and calculate with units       (default 1)
   ENABLE_GATE    check deliverables before finishing          (default 1)
+  ENABLE_CHECKLIST  require a list of task requirements       (default 1)
   ENABLE_REVIEW  one extra fresh-context review model call    (default 0)
 """
 
@@ -31,7 +32,10 @@ CONTEXT_FULL = re.compile(
     r"|exceed[^.]{0,40}(token|context)", re.I)
 CUT_KEEP = 1000
 MAX_NUDGES = 3
-MAX_GATE_ROUNDS = 1
+MAX_GATE_ROUNDS = 2
+# Shell calls with nothing recorded before the model is reminded once.
+REMIND_AFTER = 5
+LEDGER_FILE = "/tmp/ledger_values.py"
 KEEP_IMAGES = 3
 
 SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. \
@@ -49,7 +53,14 @@ LEDGER_RULES = """
 
 Every number you report must be traceable. Use record_input for values from project files (with the exact \
 quote), record_assumption for code values and assumptions (with the basis), and calculate for every derived \
-value. For large tabular work you may compute with Python in bash."""
+value. Record the inputs BEFORE writing any script. The ledger is saved to /tmp/ledger_values.py; scripts must \
+import their values from it (sys.path.insert(0, "/tmp"); from ledger_values import *) instead of typing numbers in."""
+
+CHECKLIST_RULES = """
+
+After reading the task, call set_requirements with every item it demands: each output file, each required \
+check or finding, and each limit that must not be exceeded. Call complete_requirement for each one only after \
+you have verified it in the saved deliverable."""
 
 
 def _flag(name, default):
@@ -97,6 +108,13 @@ LEDGER_TOOLS = [
     tool("show_ledger", "List every recorded value and its source.", required=[]),
 ]
 
+CHECKLIST_TOOLS = [
+    tool("set_requirements", "List everything the task requires, one per item.",
+         items={"type": "array", "items": {"type": "string"}}),
+    tool("complete_requirement", "Mark a requirement met, saying where and how "
+         "you verified it.", number="integer", evidence="string"),
+]
+
 MCP_TOOLS = [
     tool("mcp_search", "Find project application tools by keywords.",
          required=[], query="string"),
@@ -123,10 +141,14 @@ class Agent:
     self.ledger = Ledger()
     self.mcp = MCPClient(session)
     self.deliverables = []
+    self.requirements = []  # [text, evidence or None]
+    self.shell_calls = 0
+    self.reminded = False
     self.images = []  # image parts waiting to follow the tool results
     self.use_ledger = _flag("ENABLE_LEDGER", "1")
     self.use_gate = _flag("ENABLE_GATE", "1")
     self.use_review = _flag("ENABLE_REVIEW", "0")
+    self.use_checklist = _flag("ENABLE_CHECKLIST", "1")
     self.vision = True
     self.effort = os.environ.get("REASONING_EFFORT") or (
         "max" if any(m in model.lower() for m in ("claude", "glm")) else "high")
@@ -138,6 +160,8 @@ class Agent:
       tools = [t for t in tools if t["function"]["name"] != "view_page"]
     if self.use_ledger:
       tools += LEDGER_TOOLS
+    if self.use_checklist:
+      tools += CHECKLIST_TOOLS
     if self.mcp.servers:
       tools += MCP_TOOLS
     return tools
@@ -150,9 +174,27 @@ class Agent:
   async def document_text(self, path):
     return documents.extract_text(await self.read_bytes(path), path)
 
+  async def save_ledger(self, message):
+    """Makes the ledger importable by scripts; returns `message`."""
+    try:
+      await self.session.write_file(LEDGER_FILE, self.ledger.export())
+    except taskbridge.TaskError as exc:
+      await self.session.log(f"could not save the ledger: {exc}")
+    return message
+
+  def reminder(self):
+    """A one-time note when the model computes without recording anything."""
+    if (not self.use_ledger or self.reminded or self.ledger.has_inputs()
+        or self.shell_calls < REMIND_AFTER):
+      return ""
+    self.reminded = True
+    return ("\n[harness: nothing is in the ledger yet. Record the inputs with "
+            "record_input before calculating; unrecorded work will be sent back.]")
+
   async def dispatch(self, name, args):
     session = self.session
     if name == "bash":
+      self.shell_calls += 1
       result = await session.exec(args["command"], args.get("timeout") or 120)
       return f"exit code {result['exit_code']}\n{result['output']}"
     if name == "read_file":
@@ -181,17 +223,28 @@ class Agent:
       text = None
       if not args.get("from_image"):
         text = await self.document_text(args["path"])
-      return self.ledger.record_input(
+      return await self.save_ledger(self.ledger.record_input(
           args["name"], args["value"], args.get("unit", ""), args["path"],
-          args["quote"], text)
+          args["quote"], text))
     if self.use_ledger and name == "record_assumption":
-      return self.ledger.record_assumption(
-          args["name"], args["value"], args.get("unit", ""), args["basis"])
+      return await self.save_ledger(self.ledger.record_assumption(
+          args["name"], args["value"], args.get("unit", ""), args["basis"]))
     if self.use_ledger and name == "calculate":
-      return self.ledger.calculate(
-          args["name"], args["formula"], args.get("unit", ""))
+      return await self.save_ledger(self.ledger.calculate(
+          args["name"], args["formula"], args.get("unit", "")))
     if self.use_ledger and name == "show_ledger":
       return self.ledger.describe()
+    if self.use_checklist and name == "set_requirements":
+      done = dict(self.requirements)  # keep evidence when the list is revised
+      self.requirements = [[str(t), done.get(str(t))] for t in args["items"]]
+      return "\n".join(f"{i}. {t}" for i, (t, _) in enumerate(self.requirements, 1))
+    if self.use_checklist and name == "complete_requirement":
+      number, evidence = int(args["number"]), str(args["evidence"]).strip()
+      if not 1 <= number <= len(self.requirements) or not evidence:
+        return "error: give a listed requirement number and your evidence"
+      self.requirements[number - 1][1] = evidence
+      left = sum(e is None for _, e in self.requirements)
+      return f"requirement {number} marked; {left} still open"
     if name == "mcp_search":
       return await self.mcp.search(args.get("query", ""))
     if name == "mcp_call":
@@ -219,12 +272,26 @@ class Agent:
 
   # --- final gate ----------------------------------------------------------
 
-  async def gate(self):
+  async def gate(self, audit=True):
     """Problems to fix before finishing, or an empty list."""
     problems, texts = [], []
     if not self.deliverables:
       problems.append("Call set_deliverables with the output paths, and check "
                       "that each file exists.")
+    if self.use_checklist:
+      if not self.requirements:
+        problems.append("Call set_requirements with everything the task "
+                        "demands, verify each item, and complete it.")
+      else:
+        unmet = [f"{i}. {t}" for i, (t, e) in enumerate(self.requirements, 1)
+                 if e is None]
+        if unmet:
+          problems.append("Requirements not verified yet:\n" + "\n".join(unmet))
+    if self.use_ledger and not self.ledger.has_inputs():
+      problems.append(
+          "No project value is in the ledger. Record the inputs your results "
+          "rest on with record_input, then regenerate the deliverables from "
+          f"{LEDGER_FILE} and correct anything that differs.")
     for path in self.deliverables:
       quoted = shlex.quote(path)
       found = await self.session.exec(
@@ -241,7 +308,8 @@ class Agent:
         # Directories and files over the read limit cannot be audited.
         if not path.endswith("/"):
           await self.session.log(f"could not audit {path}: {exc}")
-    if self.use_ledger:
+    # The number check runs once: repeating it costs more than it finds.
+    if self.use_ledger and audit and self.ledger.has_inputs():
       for path, text in texts:
         if path.lower().endswith((".py", ".ifc", ".json")):
           continue  # code and models are full of coordinates, not claims
@@ -355,6 +423,8 @@ class Agent:
     system = SYSTEM.format(workdir=session.workdir)
     if self.use_ledger:
       system += LEDGER_RULES
+    if self.use_checklist:
+      system += CHECKLIST_RULES
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": session.instruction}]
     nudges, head, gate_rounds, wrapping = 0, "", 0, False
@@ -390,7 +460,7 @@ class Agent:
                            "Continue the task, and finish with your summary."})
           continue
         if self.use_gate and gate_rounds < MAX_GATE_ROUNDS:
-          problems = await self.gate()
+          problems = await self.gate(audit=gate_rounds == 0)
           if problems:
             gate_rounds += 1
             head = ""
@@ -409,6 +479,7 @@ class Agent:
         content = await self.run_tool(call["function"])
         messages.append(
             {"role": "tool", "tool_call_id": call["id"], "content": content})
+      messages[-1]["content"] += self.reminder()
       if left is not None:
         messages[-1]["content"] += f"\n[{int(session.time_left() // 60)} minutes left]"
       if self.images:

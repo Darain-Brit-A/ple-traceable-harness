@@ -89,7 +89,9 @@ def _call(i, tool, **args):
 # The fake model's replies, in order. It reports an unsupported number first, so
 # the gate has to send it back.
 SCRIPT = [
-    [_call(1, "set_deliverables", paths=["/app/memo.md"]),
+    [_call(7, "set_requirements", items=["memo with the moment"]),
+     _call(8, "complete_requirement", number=1, evidence="memo.md"),
+     _call(1, "set_deliverables", paths=["/app/memo.md"]),
      _call(2, "record_input", name="w", value=1.5, unit="kip/ft",
            path="note.txt", quote="w = 1.5 kip/ft"),
      _call(3, "record_input", name="L", value=20, unit="ft", path="note.txt",
@@ -188,6 +190,51 @@ def test_full_task_over_the_protocol():
   assert any("gate round 1" in line for line in logs)
   feedback = FakeModel.requests[2]["messages"][-1]["content"]
   assert "82.5" in feedback
+
+
+class FakeFiles:
+  mcp_servers = []
+
+  def __init__(self):
+    self.files = {}
+
+  async def exec(self, command, timeout_sec=120):
+    return {"exit_code": 0, "output": ""}
+
+  async def read_file(self, path):
+    return self.files.get(path, b"")
+
+  async def write_file(self, path, data):
+    self.files[path] = data.encode()
+    return len(data)
+
+  async def log(self, text):
+    pass
+
+
+def test_gate_requires_ledger_and_checklist():
+  import harness
+
+  async def run():
+    agent = harness.Agent(FakeFiles(), None, "gemini-fake")
+    agent.session.files["/app/note.txt"] = NOTE.encode()
+    await agent.dispatch("set_deliverables", {"paths": ["/app/memo.md"]})
+    problems = "\n".join(await agent.gate())
+    assert "set_requirements" in problems and "No project value" in problems
+    await agent.dispatch("set_requirements", {"items": ["state the moment"]})
+    assert "1. state the moment" in "\n".join(await agent.gate())
+    await agent.dispatch("record_input", {
+        "name": "L", "value": 20, "unit": "ft", "path": "/app/note.txt",
+        "quote": "L = 20 ft"})
+    assert b"L = 20.0  # ft [input]" in agent.session.files[harness.LEDGER_FILE]
+    await agent.dispatch("complete_requirement",
+                         {"number": 1, "evidence": "memo line 1"})
+    assert await agent.gate() == []
+    agent.ledger.entries.clear()
+    agent.shell_calls = harness.REMIND_AFTER
+    assert "record_input" in agent.reminder() and agent.reminder() == ""
+
+  asyncio.run(run())
 
 
 class FakeMCPSession:
