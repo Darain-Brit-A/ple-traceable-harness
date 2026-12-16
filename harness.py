@@ -77,7 +77,7 @@ BASE_TOOLS = [
          "as fractions 0-1 zooms into an area.", required=["path"],
          path="string", page="integer",
          box={"type": "array", "items": {"type": "number"}}),
-    tool("set_deliverables", "Declare the output file paths the task requires.",
+    tool("set_deliverables", "Declare the absolute output paths the task requires.",
          paths={"type": "array", "items": {"type": "string"}}),
 ]
 
@@ -170,7 +170,12 @@ class Agent:
       self.images.append({"type": "image_url", "image_url": {"url": url}})
       return "the image follows"
     if name == "set_deliverables":
-      self.deliverables = [str(p) for p in args["paths"]]
+      paths = [str(p) for p in args["paths"]]
+      # A task folder is often below the working directory, so a relative path
+      # from its instructions would point to the wrong place.
+      if not all(p.startswith("/") for p in paths):
+        return "error: give absolute paths, such as /filesystem/<folder>/out.zip"
+      self.deliverables = paths
       return f"recorded {len(self.deliverables)} deliverables"
     if self.use_ledger and name == "record_input":
       text = None

@@ -2,7 +2,7 @@
 
 An agent harness for [Physical-Engineering's Last Exam](https://github.com/google-research/ple) (PLE).
 
-**Status:** the core works with a fake model in offline tests. It has run a small test problem with a real model, but no PLE task, so there is no score and no `artifacts/` folder yet.
+**Status:** the core works with a fake model in offline tests. It has run a small test problem with a real model, and one PLE task, scoring 0.048. There is no `artifacts/` folder to submit yet.
 
 ## Core idea
 

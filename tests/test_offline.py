@@ -89,15 +89,15 @@ def _call(i, tool, **args):
 # The fake model's replies, in order. It reports an unsupported number first, so
 # the gate has to send it back.
 SCRIPT = [
-    [_call(1, "set_deliverables", paths=["memo.md"]),
+    [_call(1, "set_deliverables", paths=["/app/memo.md"]),
      _call(2, "record_input", name="w", value=1.5, unit="kip/ft",
            path="note.txt", quote="w = 1.5 kip/ft"),
      _call(3, "record_input", name="L", value=20, unit="ft", path="note.txt",
            quote="L = 20 ft"),
      _call(4, "calculate", name="M", formula="w * L**2 / 8", unit="kip*ft"),
-     _call(5, "write_file", path="memo.md", content="M = 82.5 kip-ft")],
+     _call(5, "write_file", path="/app/memo.md", content="M = 82.5 kip-ft")],
     "Done, see memo.md.",
-    [_call(6, "write_file", path="memo.md", content="M = 75.0 kip-ft")],
+    [_call(6, "write_file", path="/app/memo.md", content="M = 75.0 kip-ft")],
     "Fixed: M = 75.0 kip-ft in memo.md.",
 ]
 
@@ -183,7 +183,7 @@ def test_full_task_over_the_protocol():
     server.terminate()
     server.wait(10)
     model.shutdown()
-  assert files["memo.md"] == b"M = 75.0 kip-ft"
+  assert files["/app/memo.md"] == b"M = 75.0 kip-ft"
   assert final == "Fixed: M = 75.0 kip-ft in memo.md."
   assert any("gate round 1" in line for line in logs)
   feedback = FakeModel.requests[2]["messages"][-1]["content"]

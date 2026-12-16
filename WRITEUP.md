@@ -1,6 +1,6 @@
 # Show your source: a traceable harness for engineering agents
 
-> **DRAFT.** No PLE task runs yet. Everything marked **[TODO]** needs a measured result and must be filled in or removed before submitting.
+> **DRAFT.** One PLE task run so far. Everything marked **[TODO]** needs a measured result and must be filled in or removed before submitting.
 
 Code: <https://github.com/Darain-Brit-A/ple-traceable-harness> · Commit: **[TODO: 40-character SHA]** · Model: **[TODO: final `google-cloud/<id>`]**
 
@@ -77,6 +77,12 @@ The ledger and gate do not depend on the model. Whether they help weak and stron
 **What has been verified so far:** offline tests of unit conversion, rejection of false quotes and unit mismatches, number flagging, document reading, the MCP client, and one full task over the kit's protocol with a scripted fake model. In that run the fake model reported an unsupported number, the gate returned it, and the file was corrected. These tests show the mechanism works as built. They say nothing about PLE performance.
 
 **First failure found, on a one-step beam problem rather than a PLE task** (`gemini-3.5-flash-lite` on Google AI Studio). The answer was correct, but the gate also flagged section numbers and a date the model had made up. The model satisfied it by recording them as "assumptions", taking 30 model calls and about 147,000 input tokens. After the gate was changed to skip numbering and dates and to run one round, a rerun took 20 calls and about 75,000 input tokens. It still spent calls recording intermediate values, and `record_assumption` still lets the model give any number a basis of its own choosing. This is one run of each version.
+
+**First PLE task: `wind-diaphragm-shear` scored 0.048** (one trial, `gemini-3.5-flash-lite`, local run). The agent made 65 requests and hit the free-tier rate limit repeatedly.
+
+- **The ledger was never used.** The model wrote one large Python script with its values typed in, so the traceability idea had no effect on this run.
+- **The gate raised a false alarm.** The model declared a relative output path, and the task folder sat below the working directory. The file existed, but the gate reported it missing and the model spent calls copying it. Deliverable paths must now be absolute.
+- **The engineering was largely wrong or incomplete.** The grader found hard constraints unmet and matched under a third of the expected review findings.
 
 **Plan.** We compare four settings on the same tasks: plain loop, plus ledger, plus gate, plus one extra review call. Each failed task gets one primary cause: misread input, wrong clause, unit or arithmetic error, missing or malformed deliverable, stopped early, or harness fault.
 
