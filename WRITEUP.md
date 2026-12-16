@@ -86,7 +86,19 @@ The ledger and gate do not depend on the model. Whether they help weak and stron
 - **The gate raised a false alarm.** The model declared a relative output path, and the task folder sat below the working directory. The file existed, but the gate reported it missing and the model spent calls copying it. Deliverable paths must now be absolute.
 - **The engineering was largely wrong or incomplete.** The grader found hard constraints unmet and matched under a third of the expected review findings.
 
-In response, the harness now asks for a requirements list and for recorded inputs before it accepts a finished task. **[TODO: rerun this task and report whether it helped.]**
+In response, the harness was changed to ask for a requirements list and for recorded inputs before it accepts a finished task.
+
+**Rerun after that change: 0.035, lower than before** (one trial, same task and model).
+
+| | Before | After |
+|---|---|---|
+| Score | 0.048 | 0.035 |
+| Model requests | 65 | 180 |
+| Wall time | 1,110 s | 3,828 s |
+| Log lines reporting a rate limit | 17 | 102 |
+| Hard constraints met | No | No |
+
+The model now used the ledger and the requirements list, so the mechanism changed its behaviour. It did not make the engineering correct. The score fell because the share of checks passed dropped (0.119 to 0.087). With one trial on each side we cannot separate that from run-to-run variation, but there is no sign of a gain, and the cost in requests and time was much higher. The model also ended by claiming every value was traceable; many of its records were assumptions it chose itself, so that claim says little about correctness.
 
 **Plan.** We compare four settings on the same tasks: plain loop, plus ledger, plus gate, plus one extra review call. Each failed task gets one primary cause: misread input, wrong clause, unit or arithmetic error, missing or malformed deliverable, stopped early, or harness fault.
 
