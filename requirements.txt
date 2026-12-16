@@ -1,0 +1,8 @@
+openai==3.26.1
+websockets==15.0.1
+Pint==0.26.2
+openpyxl==3.1.5
+python-docx==1.2.0
+pypdf==7.4.0
+pypdfium2==5.15.2
+pillow==13.0.0

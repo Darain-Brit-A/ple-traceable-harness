@@ -1,0 +1,209 @@
+"""Offline tests: no model calls, no network beyond localhost."""
+
+import asyncio
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+import websockets
+
+from agent import documents
+from agent.ledger import Ledger, LedgerError
+
+ROOT = Path(__file__).resolve().parents[1]
+NOTE = "Uniform load w = 1.5 kip/ft on a span L = 20 ft."
+
+
+def ledger_with_inputs():
+  ledger = Ledger()
+  ledger.record_input("w", 1.5, "kip/ft", "note.txt", "w = 1.5 kip/ft", NOTE)
+  ledger.record_input("L", 20, "ft", "note.txt", "L = 20 ft", NOTE)
+  return ledger
+
+
+def test_calculate_converts_units():
+  ledger = ledger_with_inputs()
+  ledger.calculate("M", "w * L**2 / 8", "kip*ft")
+  assert ledger.entries["M"]["quantity"].magnitude == pytest.approx(75)
+  ledger.calculate("M_in", "M", "kip*inch")
+  assert ledger.entries["M_in"]["quantity"].magnitude == pytest.approx(900)
+
+
+def test_rejects_bad_values():
+  ledger = ledger_with_inputs()
+  with pytest.raises(LedgerError, match="unit mismatch"):
+    ledger.calculate("bad", "w + L", "ft")
+  with pytest.raises(LedgerError, match="not found"):
+    ledger.record_input("x", 25, "ft", "note.txt", "L = 25 ft", NOTE)
+  with pytest.raises(LedgerError, match="does not contain"):
+    ledger.record_input("x", 25, "ft", "note.txt", "L = 20 ft", NOTE)
+  with pytest.raises(LedgerError, match="not in the ledger"):
+    ledger.calculate("bad", "unknown * 2", "ft")
+  with pytest.raises(LedgerError):
+    ledger.calculate("bad", "__import__('os')", "ft")
+
+
+def test_untraced_flags_only_unsupported_numbers():
+  ledger = ledger_with_inputs()
+  ledger.calculate("M", "w * L**2 / 8", "kip*ft")
+  text = "Per ASCE 7-22 Section 12.8, M = 75.0 kip-ft. Deflection is 0.83 in."
+  flagged = ledger.untraced(text)
+  assert len(flagged) == 1 and flagged[0].startswith("0.83")
+
+
+def test_extract_and_render():
+  import io
+  from PIL import Image
+  import openpyxl
+  book = openpyxl.Workbook()
+  book.active.append(["span", 20])
+  out = io.BytesIO()
+  book.save(out)
+  assert "span | 20" in documents.extract_text(out.getvalue(), "a.xlsx")
+  image = io.BytesIO()
+  Image.new("RGB", (400, 200), "white").save(image, "PNG")
+  zoomed = documents.render(image.getvalue(), "d.png", box=[0, 0, 0.5, 0.5])
+  assert Image.open(io.BytesIO(zoomed)).size == (200, 100)
+
+
+def _call(i, tool, **args):
+  return {"id": f"c{i}", "type": "function",
+          "function": {"name": tool, "arguments": json.dumps(args)}}
+
+
+# The fake model's replies, in order. It reports an unsupported number first, so
+# the gate has to send it back.
+SCRIPT = [
+    [_call(1, "set_deliverables", paths=["memo.md"]),
+     _call(2, "record_input", name="w", value=1.5, unit="kip/ft",
+           path="note.txt", quote="w = 1.5 kip/ft"),
+     _call(3, "record_input", name="L", value=20, unit="ft", path="note.txt",
+           quote="L = 20 ft"),
+     _call(4, "calculate", name="M", formula="w * L**2 / 8", unit="kip*ft"),
+     _call(5, "write_file", path="memo.md", content="M = 82.5 kip-ft")],
+    "Done, see memo.md.",
+    [_call(6, "write_file", path="memo.md", content="M = 75.0 kip-ft")],
+    "Fixed: M = 75.0 kip-ft in memo.md.",
+]
+
+
+class FakeModel(BaseHTTPRequestHandler):
+  requests = []
+
+  def do_POST(self):
+    body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+    reply = SCRIPT[len(self.requests)]
+    self.requests.append(body)
+    message = {"role": "assistant"}
+    message.update({"content": reply} if isinstance(reply, str)
+                   else {"tool_calls": reply})
+    data = json.dumps({
+        "id": "x", "object": "chat.completion", "created": 0, "model": "fake",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+    }).encode()
+    self.send_response(200)
+    self.send_header("Content-Type", "application/json")
+    self.send_header("Content-Length", str(len(data)))
+    self.end_headers()
+    self.wfile.write(data)
+
+  def log_message(self, *args):
+    pass
+
+
+def _free_port():
+  with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    return s.getsockname()[1]
+
+
+async def _evaluate(port):
+  """Plays the evaluator: an in-memory task container."""
+  import base64
+  files = {"note.txt": NOTE.encode()}
+  logs = []
+  for _ in range(100):
+    try:
+      ws = await websockets.connect(f"ws://127.0.0.1:{port}")
+      break
+    except OSError:
+      await asyncio.sleep(0.1)
+  async with ws:
+    await ws.send(json.dumps({
+        "type": "task", "instruction": "Write memo.md", "workdir": "/app",
+        "limits": {"agent_timeout_sec": 3600}, "mcp_servers": []}))
+    async for frame in ws:
+      msg = json.loads(frame)
+      kind = msg["type"]
+      if kind == "done":
+        return msg["final_message"], files, logs
+      assert kind != "error", msg
+      if kind == "log":
+        logs.append(msg["text"])
+      if "id" not in msg:
+        continue
+      reply = {"type": "result", "id": msg["id"], "ok": True}
+      if kind == "read_file":
+        data = files[msg["path"]]
+        reply.update(content_b64=base64.b64encode(data).decode(), size=len(data))
+      elif kind == "write_file":
+        files[msg["path"]] = base64.b64decode(msg["content_b64"])
+        reply["size"] = len(files[msg["path"]])
+      elif kind == "exec":
+        reply.update(exit_code=0, output="")
+      await ws.send(json.dumps(reply))
+
+
+def test_full_task_over_the_protocol():
+  model = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+  threading.Thread(target=model.serve_forever, daemon=True).start()
+  port = _free_port()
+  env = {**os.environ, "PORT": str(port), "MODEL_NAME": "gemini-fake",
+         "OPENAI_API_KEY": "not-a-real-key", "NO_PROXY": "127.0.0.1",
+         "OPENAI_BASE_URL": f"http://127.0.0.1:{model.server_port}/v1"}
+  server = subprocess.Popen([sys.executable, "serve.py"], cwd=ROOT, env=env)
+  try:
+    final, files, logs = asyncio.run(asyncio.wait_for(_evaluate(port), 60))
+  finally:
+    server.terminate()
+    server.wait(10)
+    model.shutdown()
+  assert files["memo.md"] == b"M = 75.0 kip-ft"
+  assert final == "Fixed: M = 75.0 kip-ft in memo.md."
+  assert any("gate round 1" in line for line in logs)
+  feedback = FakeModel.requests[2]["messages"][-1]["content"]
+  assert "82.5" in feedback
+
+
+class FakeMCPSession:
+  mcp_servers = [{"name": "apps", "url": "http://127.0.0.1:8000/mcp/"}]
+
+  async def http(self, url, headers, body):
+    message = json.loads(body)
+    result = {
+        "initialize": {"protocolVersion": "2025-06-18"},
+        "tools/list": {"tools": [{"name": "read_sheet", "description": "Read"}]},
+        "tools/call": {"content": [{"type": "text", "text": "42"}]},
+    }.get(message["method"])
+    reply = "" if result is None else "data: " + json.dumps(
+        {"jsonrpc": "2.0", "id": message.get("id"), "result": result})
+    return {"status": 200, "headers": {"mcp-session-id": "s1"},
+            "body": reply.encode()}
+
+
+def test_mcp_search_and_call():
+  from agent.mcp import MCPClient
+
+  async def run():
+    client = MCPClient(FakeMCPSession())
+    assert "apps.read_sheet" in await client.search("read")
+    assert await client.call("apps.read_sheet", {}) == "42"
+
+  asyncio.run(run())
