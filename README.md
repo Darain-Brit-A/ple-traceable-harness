@@ -1,21 +1,57 @@
 # ple-traceable-harness
 
-An agent harness for the Kaggle hackathon [Agent Harness on Physical-Engineering's Last Exam](https://www.kaggle.com/competitions/physical-engineerings-last-exam) (PLE).
+An agent harness for [Physical-Engineering's Last Exam](https://github.com/google-research/ple) (PLE).
 
-**Status:** early planning. There is no working code yet.
-
-## Goal
-
-Build the system around a language model that lets it solve multi-step engineering tasks in structural, civil, electrical and mechanical engineering.
+**Status:** the core works with a fake model in offline tests. It has not yet been run with a real model or on a PLE task, so there is no score and no `artifacts/` folder yet.
 
 ## Core idea
 
-Every number in a deliverable must trace back to a file in the task folder or to a calculation that ran in code. A non-AI check rejects anything that can't be traced.
+Every number in a deliverable should trace back to a project file, a stated assumption or a calculation that ran in code.
 
-## Planned design
+## How it works
 
-1. **Read** the task files and record each input with its source.
-2. **Plan** the required deliverables.
-3. **Calculate** in Python, with units.
-4. **Check** the results and send failures back to the model.
-5. **Deliver** the finished files within the time and cost limits.
+| Part | File | What it does |
+|---|---|---|
+| Agent loop | `harness.py` | Model calls, tools, retries, context trimming, time limit |
+| Ledger | `agent/ledger.py` | Records inputs with quotes, calculates with units |
+| Final gate | `harness.py` | Sends the model back if a deliverable is missing or has unsupported numbers |
+| Documents | `agent/documents.py` | Reads PDF, DOCX, XLSX, ZIP; zooms into drawings |
+| Project tools | `agent/mcp.py` | Searches and calls a task's MCP tools |
+
+The gate flags numbers after at most two rounds and then lets the task finish. Values read from images are marked unverified.
+
+## Feature switches
+
+| Variable | Default | Feature |
+|---|---|---|
+| `ENABLE_LEDGER` | `1` | Ledger tools and number check |
+| `ENABLE_GATE` | `1` | Checks before finishing |
+| `ENABLE_REVIEW` | `0` | One extra review call |
+
+Set them under `env:` in `submission.yaml`.
+
+## Run the offline tests
+
+No API key or model calls needed.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt pytest
+.venv\Scripts\python -m pytest -q
+```
+
+## Run on PLE tasks
+
+This needs Docker, [uv](https://docs.astral.sh/uv/), a clone of the [kit](https://github.com/google-research/ple) and access to its [dev set](https://huggingface.co/datasets/google/physical-engineerings-last-exam). See the kit's README for setup.
+
+For a local run on a Google AI Studio key, set `model_api` in `submission.yaml` to `gemini/<model>`, and put `GEMINI_API_KEY` and `HF_TOKEN` in an env file **outside this repository**. Then, from the kit folder:
+
+```powershell
+uv run python eval/run.py <path-to-this-repo> --env-file <path-to-env-file> --tasks wind-diaphragm-shear
+```
+
+Some tasks also need an LLM judge; see the kit's `eval/README.md`. A submitted entry must use a `google-cloud/<id>` model.
+
+## License
+
+Apache-2.0. `taskbridge.py` is copied from the PLE kit, and the loop in `harness.py` follows its `minimal` sample (both Copyright 2026 Google LLC).
