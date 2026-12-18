@@ -59,8 +59,10 @@ import their values from it (sys.path.insert(0, "/tmp"); from ledger_values impo
 CHECKLIST_RULES = """
 
 After reading the task, call set_requirements with every item it demands: each output file, each required \
-check or finding, and each limit that must not be exceeded. Call complete_requirement for each one only after \
-you have verified it in the saved deliverable."""
+check or finding, and each limit that must not be exceeded. Call complete_requirement for each one with a \
+`check` command that reads the saved deliverable and fails if the requirement is not met (for example, a \
+script that opens the file and asserts the value or the column). The harness runs it; a failing check means \
+the requirement is not met and the deliverable must be fixed. Do not write checks that cannot fail."""
 
 
 def _flag(name, default):
@@ -111,8 +113,10 @@ LEDGER_TOOLS = [
 CHECKLIST_TOOLS = [
     tool("set_requirements", "List everything the task requires, one per item.",
          items={"type": "array", "items": {"type": "string"}}),
-    tool("complete_requirement", "Mark a requirement met, saying where and how "
-         "you verified it.", number="integer", evidence="string"),
+    tool("complete_requirement", "Mark a requirement met. `check` is a shell command "
+         "the harness runs; it must read the saved deliverable and exit non-zero "
+         "if the requirement is not met.", required=["number", "check"],
+         number="integer", evidence="string", check="string"),
 ]
 
 MCP_TOOLS = [
@@ -239,10 +243,16 @@ class Agent:
       self.requirements = [[str(t), done.get(str(t))] for t in args["items"]]
       return "\n".join(f"{i}. {t}" for i, (t, _) in enumerate(self.requirements, 1))
     if self.use_checklist and name == "complete_requirement":
-      number, evidence = int(args["number"]), str(args["evidence"]).strip()
-      if not 1 <= number <= len(self.requirements) or not evidence:
-        return "error: give a listed requirement number and your evidence"
-      self.requirements[number - 1][1] = evidence
+      number = int(args["number"])
+      evidence, check = str(args.get("evidence", "")).strip(), str(args.get("check", "")).strip()
+      if not 1 <= number <= len(self.requirements) or not check:
+        return ("error: give a listed requirement number and a `check` shell "
+                "command that exits 0 only if the saved deliverable meets it")
+      result = await session.exec(check, 120)
+      if result["exit_code"] != 0:
+        return (f"requirement {number} NOT met: the check exited with "
+                f"{result['exit_code']}\n{str(result['output'])[-1500:]}")
+      self.requirements[number - 1][1] = f"{evidence} [check passed: {check[:200]}]"
       left = sum(e is None for _, e in self.requirements)
       return f"requirement {number} marked; {left} still open"
     if name == "mcp_search":

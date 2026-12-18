@@ -90,7 +90,8 @@ def _call(i, tool, **args):
 # the gate has to send it back.
 SCRIPT = [
     [_call(7, "set_requirements", items=["memo with the moment"]),
-     _call(8, "complete_requirement", number=1, evidence="memo.md"),
+     _call(8, "complete_requirement", number=1, evidence="memo.md",
+           check="test -s /app/memo.md"),
      _call(1, "set_deliverables", paths=["/app/memo.md"]),
      _call(2, "record_input", name="w", value=1.5, unit="kip/ft",
            path="note.txt", quote="w = 1.5 kip/ft"),
@@ -227,8 +228,22 @@ def test_gate_requires_ledger_and_checklist():
         "name": "L", "value": 20, "unit": "ft", "path": "/app/note.txt",
         "quote": "L = 20 ft"})
     assert b"L = 20.0  # ft [input]" in agent.session.files[harness.LEDGER_FILE]
-    await agent.dispatch("complete_requirement",
-                         {"number": 1, "evidence": "memo line 1"})
+    refused = await agent.dispatch("complete_requirement",
+                                   {"number": 1, "evidence": "memo line 1"})
+    assert "check" in refused and agent.requirements[0][1] is None
+    real_exec = agent.session.exec
+
+    async def failing(command, timeout_sec=120):
+      return {"exit_code": 1, "output": "moment missing"}
+    agent.session.exec = failing
+    failed = await agent.dispatch("complete_requirement", {
+        "number": 1, "evidence": "memo", "check": "grep moment memo.md"})
+    assert "NOT met" in failed and "moment missing" in failed
+    assert agent.requirements[0][1] is None
+    agent.session.exec = real_exec
+    await agent.dispatch("complete_requirement", {
+        "number": 1, "evidence": "memo line 1", "check": "grep moment memo.md"})
+    assert "check passed" in agent.requirements[0][1]
     assert await agent.gate() == []
     agent.ledger.entries.clear()
     agent.shell_calls = harness.REMIND_AFTER
