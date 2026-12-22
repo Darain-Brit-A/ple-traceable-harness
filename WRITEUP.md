@@ -1,6 +1,6 @@
 # Show your source: a traceable harness for engineering agents
 
-**Headline: making a small model cite its numbers changed how it worked, but not whether the engineering was right.** All results here come from one public dev task and one model, so they are early observations, not a benchmark.
+**Headline: the idea failed so far. Making a small model cite its numbers changed how it worked, but the score did not improve (0.048 to 0.035).** All results here come from one public dev task and one model, so they are early observations, not a benchmark.
 
 Code: <https://github.com/Darain-Brit-A/ple-traceable-harness> · Commit: **see top of the Kaggle writeup** · Target model: `google-cloud/gemini-3.8-flash` (not yet tested; local runs used `gemini-3.5-flash-lite`)
 
