@@ -27,6 +27,7 @@ from agent.mcp import MCPClient, MCPError
 WRAP_UP_SEC = 240
 RESULT_CHARS = 20_000
 RETRY_WAITS = (5, 15, 30, 60, 120)
+LONG_OUTAGE_RETRIES = 15  # further tries, 120 s apart: rides out about 30 minutes
 CONTEXT_FULL = re.compile(
     r"context.?(length|window)|prompt is too long|maximum prompt length"
     r"|exceed[^.]{0,40}(token|context)", re.I)
@@ -373,7 +374,7 @@ class Agent:
 
   async def complete(self, messages, tool_choice="auto"):
     """One model call with long-backoff retries and usage reporting."""
-    waits = iter(RETRY_WAITS)
+    waits = iter(RETRY_WAITS + (RETRY_WAITS[-1],) * LONG_OUTAGE_RETRIES)
     while True:
       kwargs = {}
       if tool_choice:

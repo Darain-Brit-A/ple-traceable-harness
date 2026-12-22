@@ -301,3 +301,38 @@ def test_rate_limit_waits_as_long_as_the_server_asks(monkeypatch):
 
   asyncio.run(run())
   assert waited == [38.5, 15]
+
+
+def test_a_long_outage_does_not_end_the_task(monkeypatch):
+  import harness
+
+  class Busy(harness.openai.APIError):
+    status_code = 503
+
+    def __init__(self):
+      Exception.__init__(self, "high demand")
+
+  calls = []
+
+  class Client:
+    class chat:
+      class completions:
+        @staticmethod
+        async def create(**kwargs):
+          calls.append(1)
+          if len(calls) <= 12:
+            raise Busy()
+          return type("Reply", (), {"usage": None})()
+
+  async def no_sleep(seconds):
+    pass
+
+  async def run():
+    session = FakeFiles()
+    session.time_left = lambda: None
+    agent = harness.Agent(session, Client(), "gemini-fake")
+    monkeypatch.setattr(harness.asyncio, "sleep", no_sleep)
+    await agent.complete([{"role": "user", "content": "hi"}])
+
+  asyncio.run(run())
+  assert len(calls) == 13
