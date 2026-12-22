@@ -277,3 +277,27 @@ def test_mcp_search_and_call():
     assert await client.call("apps.read_sheet", {}) == "42"
 
   asyncio.run(run())
+
+
+def test_rate_limit_waits_as_long_as_the_server_asks(monkeypatch):
+  import harness
+
+  class Limited(Exception):
+    status_code = 429
+
+  waited = []
+
+  async def fake_sleep(seconds):
+    waited.append(seconds)
+
+  async def run():
+    session = FakeFiles()
+    session.time_left = lambda: None
+    agent = harness.Agent(session, None, "gemini-fake")
+    monkeypatch.setattr(harness.asyncio, "sleep", fake_sleep)
+    waits = iter(harness.RETRY_WAITS)
+    assert await agent.recover([], Limited("Please retry in 37.5s."), waits)
+    assert await agent.recover([], Limited("'retryDelay': '2s'"), waits)
+
+  asyncio.run(run())
+  assert waited == [38.5, 15]

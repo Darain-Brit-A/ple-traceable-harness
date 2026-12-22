@@ -30,6 +30,7 @@ RETRY_WAITS = (5, 15, 30, 60, 120)
 CONTEXT_FULL = re.compile(
     r"context.?(length|window)|prompt is too long|maximum prompt length"
     r"|exceed[^.]{0,40}(token|context)", re.I)
+RETRY_AFTER = re.compile(r"(?:retry in |retryDelay\W+)(\d+(?:\.\d+)?)s", re.I)
 CUT_KEEP = 1000
 MAX_NUDGES = 3
 MAX_GATE_ROUNDS = 2
@@ -406,6 +407,10 @@ class Agent:
     if wait is None or not (
         status is None or status in (408, 409, 429) or status >= 500):
       return False
+    # Retrying before the server says it will accept a request only uses up quota.
+    asked = RETRY_AFTER.search(str(exc))
+    if status == 429 and asked:
+      wait = max(wait, min(float(asked.group(1)) + 1, RETRY_WAITS[-1]))
     left = self.session.time_left()
     if left is not None and left > WRAP_UP_SEC:
       wait = min(wait, left - WRAP_UP_SEC)
@@ -510,5 +515,6 @@ def drop_images(messages, keep):
 
 
 async def solve(session):
-  client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
+  # Agent.recover does all the retrying; SDK retries on top of it multiplied requests.
+  client = openai.AsyncOpenAI(max_retries=0, timeout=1800)
   return await Agent(session, client, os.environ["MODEL_NAME"]).solve()
