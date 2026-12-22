@@ -1,6 +1,6 @@
 # Show your source: a traceable harness for engineering agents
 
-**Headline: the idea failed so far. Making a small model cite its numbers changed how it worked, but the score did not improve (0.048 to 0.035).** All results here come from one public dev task and one model, so they are early observations, not a benchmark.
+**Headline: the idea failed so far. Making a small model cite its numbers changed how it worked, but the score did not improve (0.048, then 0.035 and 0.033 with stricter rules).** All results here come from one public dev task and one model, so they are early observations, not a benchmark.
 
 Code: <https://github.com/Darain-Brit-A/ple-traceable-harness> · Commit: **see top of the Kaggle writeup** · Target model: `google-cloud/gemini-3.8-flash` (not yet tested; local runs used `gemini-3.5-flash-lite`)
 
@@ -90,6 +90,8 @@ The model now used the ledger and the requirements list, so the mechanism change
 
 **A third run scored 0.000.** The model service returned `503 high demand`, the harness gave up after about four minutes of a six-hour budget, and nothing was submitted. A change made to save quota (removing the client library's own retries) had made this more likely. The harness now keeps retrying for about 30 more minutes.
 
+**A fourth run, with executed checks, scored 0.033** (144 requests, 3,476 s). Marking a requirement now needed a command the harness ran. All six passed, because they checked that files, sheets and columns existed, not that the engineering was right. The model also recorded 48 assumptions against 10 quoted inputs. It followed the form of each rule and avoided its purpose.
+
 **Figure 2. Score against cost.** Cost is the number of model requests.
 
 ![Score against cost](docs/figures/score_vs_cost.png)
@@ -111,7 +113,7 @@ Choices made to limit cost:
 - Long tool results are cut in the middle, only the three newest images are kept, and old results are shortened if the context fills.
 - A task's tool catalog can hold hundreds of tools, so the model searches it instead of receiving every definition.
 
-Costs that remain: recording values takes extra model turns, and each gate round adds more. Whether the score gain pays for this is exactly what Figure 2 has to show. So far the stricter rules took 65 requests to 180 with no score gain. A rate-limited free tier makes this expensive: 955 of the 3,828 seconds in that run were spent waiting to retry.
+Costs that remain: recording values takes extra model turns, and each gate round adds more. Whether the score gain pays for this is exactly what Figure 2 has to show. So far the stricter rules took 65 requests to 180 and 144 with no score gain. A rate-limited free tier makes this expensive: 955 of the 3,828 seconds in that run were spent waiting to retry.
 
 The harness keeps no state between tasks, so tasks can run in parallel within the model's rate limits.
 

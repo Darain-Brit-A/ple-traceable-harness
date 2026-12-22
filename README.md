@@ -2,7 +2,7 @@
 
 An agent harness for [Physical-Engineering's Last Exam](https://github.com/google-research/ple) (PLE).
 
-**Status: the idea has failed so far.** Requiring the model to record where its numbers came from did not improve the score. On the one PLE task tried (`gemini-3.5-flash-lite`, one trial each) it scored 0.048 before the stricter rules and 0.035 after, with more model requests (65 to 180). A third run scored 0.000 because the model service was overloaded and the harness gave up. Offline tests pass, but they use a fake model. There is no `artifacts/` folder yet.
+**Status: the idea has failed so far.** Requiring the model to record where its numbers came from did not improve the score. On the one PLE task tried (`gemini-3.5-flash-lite`, one trial each) it scored 0.048 before the stricter rules and 0.035 and 0.033 after, with more model requests (65 to 180 and 144). Another run scored 0.000 because the model service was overloaded and the harness gave up. Offline tests pass, but they use a fake model. There is no `artifacts/` folder yet.
 
 ## Core idea
 
