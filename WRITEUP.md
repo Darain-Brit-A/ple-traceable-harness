@@ -1,8 +1,8 @@
 # Show your source: a traceable harness for engineering agents
 
-> **DRAFT.** One PLE task run so far. Everything marked **[TODO]** needs a measured result and must be filled in or removed before submitting.
+**Headline: making a small model cite its numbers changed how it worked, but not whether the engineering was right.** All results here come from one public dev task and one model, so they are early observations, not a benchmark.
 
-Code: <https://github.com/Darain-Brit-A/ple-traceable-harness> · Commit: **[TODO: 40-character SHA]** · Model: **[TODO: final `google-cloud/<id>`]**
+Code: <https://github.com/Darain-Brit-A/ple-traceable-harness> · Commit: **see top of the Kaggle writeup** · Target model: `google-cloud/gemini-3.8-flash` (not yet tested; local runs used `gemini-3.5-flash-lite`)
 
 ## 1. The problem and our bet
 
@@ -20,19 +20,7 @@ A plain program, not a model, then checks the deliverable against that record. T
 
 **Figure 1. The model works through tools; a gate stands between it and "done".**
 
-```mermaid
-flowchart LR
-  T[Task and project files] --> A[Agent loop]
-  A <--> M[Model]
-  A --> R[Read text and zoom into drawings]
-  A --> L[Ledger: inputs, assumptions, unit-checked math]
-  A --> P[Shell and project MCP tools]
-  A --> D[Deliverables]
-  D --> G{Final gate}
-  L --> G
-  G -- missing file or unsupported number --> A
-  G -- pass, or two rounds used --> F[Final summary]
-```
+![Architecture](docs/figures/architecture.png)
 
 The harness is a single agent loop with no planner or sub-agents. We wanted every added part to be something we can switch off and measure.
 
@@ -46,7 +34,7 @@ The harness is a single agent loop with no planner or sub-agents. We wanted ever
 
 **Scripts read from the ledger.** Recorded values are saved as a Python module in the task container, and the model is told to import them instead of typing numbers. This is an instruction, not something the harness can enforce.
 
-**The gate checks four things before finishing.** The model must have listed the task's requirements and marked each as verified, and recorded at least one value from a project file. Marking a requirement is the model's own claim. Then, each declared deliverable exists and is not empty. Second, numbers in text, PDF, Word and Excel deliverables, including inside ZIP files, are compared with the ledger at the precision written. Section references, standard numbers such as ASCE 7-22, small counts and years are skipped. Anything left is returned to the model with its surrounding text.
+**The gate checks four things before finishing.** The model must have listed the task's requirements and marked each as met, and recorded at least one value from a project file. Marking a requirement needs a shell command that the harness runs; the model writes that command, so it can still be too weak. Then, each declared deliverable exists and is not empty. Second, numbers in text, PDF, Word and Excel deliverables, including inside ZIP files, are compared with the ledger at the precision written. Section references, standard numbers such as ASCE 7-22, small counts and years are skipped. Anything left is returned to the model with its surrounding text.
 
 **It is deliberately not a hard block.** Number matching is a heuristic: it can miss a wrong value that happens to match, and flag a harmless one. After at most two rounds the task finishes anyway, because losing a deliverable is worse than shipping one with a doubtful figure.
 
@@ -72,7 +60,7 @@ The loop uses only OpenAI-style chat completions and function tools, which all e
 
 The ledger and gate do not depend on the model. Whether they help weak and strong models equally is an open question.
 
-**[TODO: table of score by model, with and without the ledger and gate, on the same tasks.]**
+We have **not** yet compared models. Only `gemini-3.5-flash-lite` has run a PLE task, so we claim nothing about generalization.
 
 ## 5. Evaluation and failure analysis
 
@@ -100,13 +88,19 @@ In response, the harness was changed to ask for a requirements list and for reco
 
 The model now used the ledger and the requirements list, so the mechanism changed its behaviour. It did not make the engineering correct. The score fell because the share of checks passed dropped (0.119 to 0.087). With one trial on each side we cannot separate that from run-to-run variation, but there is no sign of a gain, and the cost in requests and time was much higher. The model also ended by claiming every value was traceable; many of its records were assumptions it chose itself, so that claim says little about correctness.
 
-**Plan.** We compare four settings on the same tasks: plain loop, plus ledger, plus gate, plus one extra review call. Each failed task gets one primary cause: misread input, wrong clause, unit or arithmetic error, missing or malformed deliverable, stopped early, or harness fault.
+**A third run scored 0.000.** The model service returned `503 high demand`, the harness gave up after about four minutes of a six-hour budget, and nothing was submitted. A change made to save quota (removing the client library's own retries) had made this more likely. The harness now keeps retrying for about 30 more minutes.
 
-**Figure 2. Score against cost.** **[TODO: scatter plot from real runs, one point per setting and model. State the price or token count used as cost.]**
+**Figure 2. Score against cost.** Cost is the number of model requests.
 
-**Figure 3. Failures on the 29 public dev tasks.** **[TODO: bar chart of primary causes. State how many tasks were run.]**
+![Score against cost](docs/figures/score_vs_cost.png)
 
-**[TODO: two or three concrete failures. For each: the task, what the model did, why the harness did or did not catch it, and what changed.]**
+**Figure 3. Failures.** This covers only the runs completed, not the 29 dev tasks.
+
+![Failures](docs/figures/failures.png)
+
+**Against an engineer's workflow.** On `wind-diaphragm-shear` an engineer would settle the governing documents and geometry, check each limit, then size the design and recheck. The agent did produce all five requested files and registered findings with high precision, but found under a third of the expected ones and broke hard constraints. In the second run it marked a requirement met with the claim "register precision 1.00", which it had no way to know.
+
+**Next.** Compare the plain loop with each addition switched on, on more tasks and at least two models.
 
 ## 6. Efficiency and scaling
 
@@ -117,13 +111,13 @@ Choices made to limit cost:
 - Long tool results are cut in the middle, only the three newest images are kept, and old results are shortened if the context fills.
 - A task's tool catalog can hold hundreds of tools, so the model searches it instead of receiving every definition.
 
-Costs that remain: recording values takes extra model turns, and each gate round adds more. Whether the score gain pays for this is exactly what Figure 2 has to show. **[TODO: tokens and model calls per task for each setting.]**
+Costs that remain: recording values takes extra model turns, and each gate round adds more. Whether the score gain pays for this is exactly what Figure 2 has to show. So far the stricter rules took 65 requests to 180 with no score gain. A rate-limited free tier makes this expensive: 955 of the 3,828 seconds in that run were spent waiting to retry.
 
 The harness keeps no state between tasks, so tasks can run in parallel within the model's rate limits.
 
 ## 7. Conclusions
 
-**[TODO: what helped, what did not, and what we would build next. Write this after the results, including results that go against the hypothesis.]**
+The ledger is enforceable: once required, the model used it. It did not make a weak model design correctly, and it cost many more requests. Traceability shows where a number came from, not whether it is the right number. We would next test whether it helps a stronger model, and drop it if it does not.
 
 ## Acknowledgements
 
