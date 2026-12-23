@@ -219,6 +219,7 @@ def test_gate_requires_ledger_and_checklist():
   async def run():
     agent = harness.Agent(FakeFiles(), None, "gemini-fake")
     agent.session.files["/app/note.txt"] = NOTE.encode()
+    agent.session.files["/app/memo.md"] = b"L = 20 ft"
     await agent.dispatch("set_deliverables", {"paths": ["/app/memo.md"]})
     problems = "\n".join(await agent.gate())
     assert "set_requirements" in problems and "No project value" in problems
@@ -336,3 +337,19 @@ def test_a_long_outage_does_not_end_the_task(monkeypatch):
 
   asyncio.run(run())
   assert len(calls) == 13
+
+
+def test_a_deliverable_without_numbers_needs_no_evidence():
+  import harness
+
+  async def run():
+    agent = harness.Agent(FakeFiles(), None, "gemini-fake")
+    agent.session.files["/app/hello.txt"] = b"HELLO\n"
+    await agent.dispatch("set_deliverables", {"paths": ["/app/hello.txt"]})
+    assert await agent.gate() == []
+    agent.session.files["/app/hello.txt"] = b"MCP-5E84C667"
+    assert await agent.gate() == []
+    agent.session.files["/app/hello.txt"] = b"M = 75 kip-ft\n"
+    assert "No project value" in "\n".join(await agent.gate())
+
+  asyncio.run(run())

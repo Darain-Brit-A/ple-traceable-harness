@@ -55,7 +55,8 @@ LEDGER_RULES = """
 
 Every number you report must be traceable. Use record_input for values from project files (with the exact \
 quote), record_assumption for code values and assumptions (with the basis), and calculate for every derived \
-value. Record the inputs BEFORE writing any script. The ledger is saved to /tmp/ledger_values.py; scripts must \
+value. This applies to engineering values: if a task has none, record nothing and set no requirements, and \
+never create a file just to have something to quote. Record the inputs BEFORE writing any script. The ledger is saved to /tmp/ledger_values.py; scripts must \
 import their values from it (sys.path.insert(0, "/tmp"); from ledger_values import *) instead of typing numbers in."""
 
 CHECKLIST_RULES = """
@@ -290,20 +291,7 @@ class Agent:
     if not self.deliverables:
       problems.append("Call set_deliverables with the output paths, and check "
                       "that each file exists.")
-    if self.use_checklist:
-      if not self.requirements:
-        problems.append("Call set_requirements with everything the task "
-                        "demands, verify each item, and complete it.")
-      else:
-        unmet = [f"{i}. {t}" for i, (t, e) in enumerate(self.requirements, 1)
-                 if e is None]
-        if unmet:
-          problems.append("Requirements not verified yet:\n" + "\n".join(unmet))
-    if self.use_ledger and not self.ledger.has_inputs():
-      problems.append(
-          "No project value is in the ledger. Record the inputs your results "
-          "rest on with record_input, then regenerate the deliverables from "
-          f"{LEDGER_FILE} and correct anything that differs.")
+    opaque = False
     for path in self.deliverables:
       quoted = shlex.quote(path)
       found = await self.session.exec(
@@ -311,6 +299,7 @@ class Agent:
           f"else [ -s {quoted} ]; fi", 30)
       if found["exit_code"] != 0:
         problems.append(f"Deliverable missing or empty: {path}")
+        opaque = True  # not written yet, so assume it needs evidence
         continue
       try:
         texts.append((path, await self.document_text(path)))
@@ -318,8 +307,29 @@ class Agent:
         raise
       except Exception as exc:
         # Directories and files over the read limit cannot be audited.
+        opaque = True
         if not path.endswith("/"):
           await self.session.log(f"could not audit {path}: {exc}")
+    # A file with no measured values (codes and labels aside) has nothing to trace. Asking for evidence
+    # anyway made a model invent a source file to quote.
+    numeric = (not self.deliverables or opaque
+               or any(Ledger().untraced(text) for _, text in texts))
+    if self.use_checklist:
+      if not self.requirements:
+        if numeric:
+          problems.append("Call set_requirements with everything the task "
+                          "demands, verify each item, and complete it.")
+      else:
+        unmet = [f"{i}. {t}" for i, (t, e) in enumerate(self.requirements, 1)
+                 if e is None]
+        if unmet:
+          problems.append("Requirements not verified yet:\n" + "\n".join(unmet))
+    if self.use_ledger and numeric and not self.ledger.has_inputs():
+      problems.append(
+          "No project value is in the ledger. Record the inputs your results "
+          "rest on with record_input, then regenerate the deliverables from "
+          f"{LEDGER_FILE} and correct anything that differs. Never create a file "
+          "just to have something to quote.")
     # The number check runs once: repeating it costs more than it finds.
     if self.use_ledger and audit and self.ledger.has_inputs():
       for path, text in texts:
