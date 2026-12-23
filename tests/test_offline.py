@@ -347,6 +347,8 @@ def test_a_deliverable_without_numbers_needs_no_evidence():
     agent.session.files["/app/hello.txt"] = b"HELLO\n"
     await agent.dispatch("set_deliverables", {"paths": ["/app/hello.txt"]})
     assert await agent.gate() == []
+    agent.session.files["/app/hello.txt"] = b"MCP-5E84C667"
+    assert await agent.gate() == []
     agent.session.files["/app/hello.txt"] = b"M = 75 kip-ft\n"
     assert "No project value" in "\n".join(await agent.gate())
 

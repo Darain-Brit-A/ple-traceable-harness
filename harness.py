@@ -310,10 +310,10 @@ class Agent:
         opaque = True
         if not path.endswith("/"):
           await self.session.log(f"could not audit {path}: {exc}")
-    # A file with no numbers in it has nothing to trace. Asking for evidence
+    # A file with no measured values (codes and labels aside) has nothing to trace. Asking for evidence
     # anyway made a model invent a source file to quote.
     numeric = (not self.deliverables or opaque
-               or any(re.search(r"\d", text) for _, text in texts))
+               or any(Ledger().untraced(text) for _, text in texts))
     if self.use_checklist:
       if not self.requirements:
         if numeric:
