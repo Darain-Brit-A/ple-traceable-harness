@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+  "created": "2026-12-22T15:45:48Z",
+  "harness": {
+    "name": "ple-traceable-harness",
+    "model_api": "gemini/gemini-3.5-flash-lite",
+    "tree": "0a2af5974fd5a553b2cbb502ccb62b960f8ab1b4b0ad1479b988b9bbc68c30fe",
+    "files": {
+      ".gitattributes": "100644 6313b56c57848efce05faa7aa7e901ccfc2886ea",
+      ".gitignore": "100644 f60ef7d431e3948e63fe3eb61358bea3d5456b12",
+      "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "README.md": "100644 43e5a360990d8787eb19e3502f949b809e5bf826",
+      "WRITEUP.md": "100644 1d8a9f0ca14671c46ae610ca1443bf0feef79bf3",
+      "agent/__init__.py": "100644 a40de94c2c707be9f9124fc9edfc4d36b7fca475",
+      "agent/documents.py": "100644 c37aced04d922088739886a859252c563e17e410",
+      "agent/ledger.py": "100644 9aa128cd70e5d0bea9be26874cf767ecedcdbdbc",
+      "agent/mcp.py": "100644 04a72a45106c133300225cd27d5f69b301a39cd4",
+      "harness.py": "100644 b581342d617122cad1bc68251c80c04931606177",
+      "requirements.txt": "100644 cb98c7f91d6c1b11048e25320a6cdc1a3e32080b",
+      "serve.py": "100644 db4f28ed6aed0b73bd451cb80b68d62d74c22235",
+      "submission.yaml": "100644 942b0d86c3f5e8de79256a9d1c584474af4c6214",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "tests/test_offline.py": "100644 65ec367f32b43fb080c5df00f0ed821b5d75f2a9"
+    },
+    "commit": "ee1e778587ffe228047b8d3e7675da30cd1224f4",
+    "dirty": false
+  },
+  "tasks": {
+    "wind-diaphragm-shear": {
+      "run": "ple-traceable-harness-20261222-144652",
+      "trial": "wind-diaphragm-shear__vnjqpKU",
+      "ended": "ok",
+      "reward": 0.033333,
+      "tree": "0a2af5974fd5a553b2cbb502ccb62b960f8ab1b4b0ad1479b988b9bbc68c30fe",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "cb04dc17600c6e370d99450c3e8aa15faf9be022"
+      },
+      "final_message": "9578376d4400db7be5db38458a8261f8ea5dcb6a",
+      "deleted": [],
+      "skipped": []
+    }
+  }
+}
