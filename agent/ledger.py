@@ -4,6 +4,7 @@ Nothing here calls a model, so all of it is testable offline.
 """
 
 import ast
+import keyword
 import math
 import operator
 import re
@@ -56,6 +57,14 @@ def _squash(text):
   return " ".join(text.split()).lower()
 
 
+def _quoted(quote, text):
+  """Whether `quote` is in `text` without cutting a number in two."""
+  quote, text = _squash(quote), _squash(text)
+  start = r"(?<!\d)(?<!\d[.,])" if quote[:1].isdigit() else ""
+  end = r"(?![.,]?\d)" if quote[-1:].isdigit() else ""
+  return re.search(start + re.escape(quote) + end, text) is not None
+
+
 def _magnitude(value):
   return value.to_base_units().magnitude if value.dimensionless else value.magnitude
 
@@ -67,8 +76,12 @@ class Ledger:
     self.entries = {}
 
   def _add(self, name, quantity, kind, source):
-    if not name.isidentifier():
+    # The ledger is exported as Python, so a bad name or value breaks every script.
+    if not name.isidentifier() or keyword.iskeyword(name):
       raise LedgerError(f"'{name}' is not a valid name; use letters, digits, _")
+    value = quantity.magnitude
+    if isinstance(value, complex) or not math.isfinite(value):
+      raise LedgerError(f"'{name}' is not a finite real number: {value}")
     self.entries[name] = {"quantity": quantity, "kind": kind, "source": source}
     return f"{name} = {quantity:~P} [{kind}: {source}]"
 
@@ -91,7 +104,7 @@ class Ledger:
       raise LedgerError(f"the quote does not contain the value {value}")
     if file_text is None:
       return self._add(name, quantity, "read from image, unverified", path)
-    if _squash(quote) not in _squash(file_text):
+    if not _quoted(quote, file_text):
       raise LedgerError(
           f"the quote was not found in {path}; copy it exactly from the file")
     return self._add(name, quantity, "input", f'{path}: "{quote.strip()}"')

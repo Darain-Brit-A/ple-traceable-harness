@@ -353,3 +353,67 @@ def test_a_deliverable_without_numbers_needs_no_evidence():
     assert "No project value" in "\n".join(await agent.gate())
 
   asyncio.run(run())
+
+
+@pytest.mark.parametrize("name, value", [("lambda", "1.0"), ("x", "nan")])
+def test_a_value_that_would_break_the_exported_module_is_refused(name, value):
+  ledger = Ledger()
+  with pytest.raises(LedgerError):
+    ledger.record_assumption(name, value, "", "code clause")
+  compile(ledger.export(), "ledger_values.py", "exec")
+
+
+def test_a_complex_result_is_refused():
+  ledger = ledger_with_inputs()
+  with pytest.raises(LedgerError):
+    ledger.calculate("r", "sqrt(0 - 4)", "")
+  compile(ledger.export(), "ledger_values.py", "exec")
+
+
+@pytest.mark.parametrize("quote, value", [("L = 2", 2), ("5 kip/ft", 5)])
+def test_a_quote_cut_inside_a_number_is_refused(quote, value):
+  with pytest.raises(LedgerError, match="not found"):
+    Ledger().record_input("x", value, "ft", "note.txt", quote, NOTE)
+
+
+def test_a_text_file_cannot_be_quoted_as_an_image():
+  import harness
+
+  async def run():
+    agent = harness.Agent(FakeFiles(), None, "gemini-fake")
+    result = await agent.run_tool({"name": "record_input", "arguments": json.dumps({
+        "name": "L", "value": 99, "path": "/app/note.txt", "quote": "L = 99",
+        "from_image": True})})
+    assert result.startswith("error") and not agent.ledger.entries
+
+  asyncio.run(run())
+
+
+def test_a_deliverable_that_cannot_be_read_still_needs_evidence():
+  import harness
+
+  async def run():
+    agent = harness.Agent(FakeFiles(), None, "gemini-fake")
+    agent.session.files["/app/plan.png"] = b"\x89PNG\x00\x00"
+    await agent.dispatch("set_deliverables", {"paths": ["/app/plan.png"]})
+    assert "No project value" in "\n".join(await agent.gate())
+
+  asyncio.run(run())
+
+
+def test_a_model_outage_during_wrap_up_still_ends_the_task(monkeypatch):
+  import harness
+
+  async def run():
+    session = FakeFiles()
+    session.instruction, session.workdir = "task", "/app"
+    session.final_message = "draft summary"
+    session.time_left = lambda: 10.2
+    agent = harness.Agent(session, None, "gemini-fake")
+
+    async def hang(*args, **kwargs):
+      await asyncio.sleep(3600)
+    monkeypatch.setattr(agent, "complete", hang)
+    return await asyncio.wait_for(agent.solve(), 5)
+
+  assert asyncio.run(run()) == "draft summary"
