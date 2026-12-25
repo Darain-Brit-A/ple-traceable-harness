@@ -4,10 +4,12 @@ import io
 import zipfile
 
 MAX_MEMBER_BYTES = 20_000_000
+MAX_ARCHIVE_BYTES = 50_000_000  # unpacked, nested archives included
+MAX_ARCHIVE_DEPTH = 3
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
 
 
-def extract_text(data, path):
+def extract_text(data, path, depth=0, budget=None):
   """Returns the text of a PDF, DOCX, XLSX, ZIP or plain-text file."""
   name = path.lower()
   if name.endswith(".pdf"):
@@ -35,12 +37,20 @@ def extract_text(data, path):
     return "\n".join(lines)
   if name.endswith(".zip"):
     parts = []
+    budget = [MAX_ARCHIVE_BYTES] if budget is None else budget
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
       for info in archive.infolist():
         if info.is_dir() or info.file_size > MAX_MEMBER_BYTES:
           continue
         parts.append(f"[file {info.filename}]")
-        parts.append(extract_text(archive.read(info), info.filename))
+        if info.filename.lower().endswith(IMAGE_TYPES):
+          continue
+        if info.file_size > budget[0] or depth >= MAX_ARCHIVE_DEPTH:
+          parts.append("[not read: the archive is too large or nested too deep]")
+          continue
+        budget[0] -= info.file_size
+        parts.append(extract_text(
+            archive.read(info), info.filename, depth + 1, budget))
     return "\n".join(parts)
   if name.endswith(IMAGE_TYPES) or b"\x00" in data[:4096]:
     return ""
