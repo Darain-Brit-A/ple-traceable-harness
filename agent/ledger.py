@@ -65,6 +65,15 @@ def _quoted(quote, text):
   return re.search(start + re.escape(quote) + end, text) is not None
 
 
+def _check_unit(unit):
+  """pint evaluates a unit as arithmetic, so "m*9**9**9" would never return."""
+  power = r"(?:\*\*|\^)\s*-?[0-9](?:\.[0-9])?"
+  rest = re.sub(power + r"(?![0-9.])", "", re.sub(r"^\s*1\s*/", "", unit))
+  if (len(unit) > 60 or re.search(r"[0-9]|\*\*|\^", rest)
+      or re.search(power + r"\s*(?:\*\*|\^)|\)\s*(?:\*\*|\^)", unit)):
+    raise LedgerError(f"unsupported unit {unit[:60]!r}; write it like kip*ft or in**4")
+
+
 def _magnitude(value):
   return value.to_base_units().magnitude if value.dimensionless else value.magnitude
 
@@ -86,6 +95,7 @@ class Ledger:
     return f"{name} = {quantity:~P} [{kind}: {source}]"
 
   def _quantity(self, value, unit):
+    _check_unit(unit or "")
     try:
       return UNITS.Quantity(float(value), unit or "dimensionless")
     except Exception as exc:
@@ -118,6 +128,7 @@ class Ledger:
 
   def calculate(self, name, formula, unit):
     """Evaluates `formula` over ledger names, checking dimensions."""
+    _check_unit(unit or "")
     try:
       tree = ast.parse(formula, mode="eval")
       result = self._eval(tree.body)
@@ -133,7 +144,7 @@ class Ledger:
 
   def _eval(self, node):
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-      return node.value
+      return float(node.value)  # integer powers can grow without limit
     if isinstance(node, ast.Name):
       if node.id == "pi":
         return math.pi

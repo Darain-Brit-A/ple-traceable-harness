@@ -417,3 +417,29 @@ def test_a_model_outage_during_wrap_up_still_ends_the_task(monkeypatch):
     return await asyncio.wait_for(agent.solve(), 5)
 
   assert asyncio.run(run()) == "draft summary"
+
+
+@pytest.mark.parametrize("unit", ["m*9**9**9", "9^9999999", "m**(9**9)", "((m)**9)**9"])
+def test_a_unit_that_would_never_finish_is_refused(unit):
+  with pytest.raises(LedgerError, match="unsupported unit"):
+    Ledger().record_assumption("x", 1, unit, "basis")
+
+
+@pytest.mark.parametrize("unit", ["kip*ft", "in**4", "ft^-2", "1/s", "m**0.5", "kN·m", "%"])
+def test_ordinary_units_are_accepted(unit):
+  Ledger().record_assumption("x", 1, unit, "basis")
+
+
+def test_a_runaway_power_is_refused():
+  with pytest.raises(LedgerError):
+    Ledger().calculate("y", "((((((10**20)**20)**20)**20)**20)**20)", "")
+
+
+def test_an_archive_bomb_is_not_unpacked_without_limit():
+  import io
+  import zipfile
+  data = io.BytesIO()
+  with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+    for i in range(5):
+      archive.writestr(f"{i}.txt", "a" * 19_000_000)
+  assert len(documents.extract_text(data.getvalue(), "a.zip")) < 50_001_000
