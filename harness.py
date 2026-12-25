@@ -230,6 +230,8 @@ class Agent:
       text = None
       if not args.get("from_image"):
         text = await self.document_text(args["path"])
+      elif not args["path"].lower().endswith(documents.IMAGE_TYPES + (".pdf",)):
+        return "error: from_image is only for images and PDF drawings; quote the text"
       return await self.save_ledger(self.ledger.record_input(
           args["name"], args["value"], args.get("unit", ""), args["path"],
           args["quote"], text))
@@ -302,7 +304,9 @@ class Agent:
         opaque = True  # not written yet, so assume it needs evidence
         continue
       try:
-        texts.append((path, await self.document_text(path)))
+        text = await self.document_text(path)
+        opaque = opaque or not text.strip()  # an image or binary: nothing to read
+        texts.append((path, text))
       except taskbridge.Cancelled:
         raise
       except Exception as exc:
@@ -460,11 +464,15 @@ class Agent:
         wrapping = True
         messages.append({"role": "user", "content":
                          "Time is almost up. Stop and reply with your summary."})
+      # The summary call keeps 10 s back, so the task still ends in an outage.
+      reserve = 10 if wrapping else WRAP_UP_SEC
       try:
         reply = await asyncio.wait_for(
             self.complete(messages, "none" if wrapping else "auto"),
-            None if left is None or wrapping else left - WRAP_UP_SEC)
+            None if left is None else left - reserve)
       except asyncio.TimeoutError:
+        if wrapping:
+          return session.final_message
         continue
       choice = reply.choices[0]
       message, cut = choice.message, choice.finish_reason == "length"
